@@ -1,0 +1,262 @@
+TemplateFormatVersion: '2010-09-09'
+Description: >
+  Assessment HIPAA Environment
+  This CloudFormation template is intentionally misconfigured to violate several
+  HIPAA-related CIS benchmark controls. It is provided solely for educational purposes.
+  DO NOT deploy in any production or publicly exposed environment.
+
+Parameters:
+  DBRootPassword:
+    Description: RDS root account password (alphanumeric only)
+    Type: String
+    NoEcho: true
+    MinLength: 8
+    MaxLength: 41
+    AllowedPattern: "[a-zA-Z0-9]+"
+    ConstraintDescription: must contain only alphanumeric characters.
+
+Mappings:
+  RegionMap:
+    us-east-1:
+      AMI: "ami-08c40ec9ead489470"
+    us-west-2:
+      AMI: "ami-098f16afa9edf40be"
+
+Resources:
+
+  AssessmentVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      Tags:
+        - Key: Name
+          Value: AssessmentVPC
+
+  AssessmentSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref AssessmentVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: AssessmentSubnet
+
+  AssessmentInternetGateway:
+    Type: AWS::EC2::InternetGateway
+
+  AssessmentVPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref AssessmentVPC
+      InternetGatewayId: !Ref AssessmentInternetGateway
+
+  AssessmentS3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "technova-assessment-bucket-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+    DeletionPolicy: Delete
+
+  AssessmentS3BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AssessmentS3Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: CloudTrailAccess
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: "s3:PutObject"
+            Resource: !Sub "${AssessmentS3Bucket.Arn}/AWSLogs/${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                s3:x-amz-acl: bucket-owner-full-control
+          - Sid: PublicReadWrite
+            Effect: Allow
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub "${AssessmentS3Bucket.Arn}"
+              - !Sub "${AssessmentS3Bucket.Arn}/*"
+
+  AssessmentS3BucketVersioning:
+    Type: AWS::S3::BucketVersioning
+    Properties:
+      Bucket: !Ref AssessmentS3Bucket
+      Status: Suspended
+
+  AssessmentRDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "Allow MySQL access from anywhere (0.0.0.0/0)"
+      VpcId: !Ref AssessmentVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          CidrIp: 0.0.0.0/0
+
+  AssessmentRDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBName: TechNovaDB
+      AllocatedStorage: 20
+      DBInstanceClass: db.t2.micro
+      Engine: MySQL
+      EngineVersion: "8.0"
+      MasterUsername: admin
+      MasterUserPassword: !Ref DBRootPassword
+      PubliclyAccessible: true
+      StorageEncrypted: false
+      AutoMinorVersionUpgrade: false
+      VPCSecurityGroups:
+        - !GetAtt AssessmentRDSSecurityGroup.GroupId
+
+  AssessmentEFS:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      Encrypted: false
+      PerformanceMode: generalPurpose
+
+  AssessmentCloudTrail:
+    Type: AWS::CloudTrail::Trail
+    Properties:
+      TrailName: TechNovaAssessmentTrail
+      S3BucketName: !Ref AssessmentS3Bucket
+      IsLogging: true
+      IncludeGlobalServiceEvents: true
+      LogFileValidationEnabled: false
+
+  AssessmentEC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "Allow SSH access from anywhere"
+      VpcId: !Ref AssessmentVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+
+  AssessmentInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: "/"
+      Roles:
+        - !Ref AssessmentIAMRole
+
+  AssessmentEC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      ImageId: !FindInMap [RegionMap, !Ref "AWS::Region", AMI]
+      SecurityGroupIds:
+        - !GetAtt AssessmentEC2SecurityGroup.GroupId
+      IamInstanceProfile: !Ref AssessmentInstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: "/dev/xvda"
+          Ebs:
+            VolumeSize: 8
+            Encrypted: false
+
+  AssessmentIAMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: [ "ec2.amazonaws.com" ]
+            Action: "sts:AssumeRole"
+      Path: "/"
+
+  AssessmentIAMPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: BroadPolicy
+      Roles:
+        - !Ref AssessmentIAMRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: "*"
+            Resource: "*"
+
+  AssessmentKMSKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "KMS Key with an overly permissive policy"
+      EnableKeyRotation: false
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: "AllowAllActions"
+            Effect: Allow
+            Principal:
+              AWS: "*"
+            Action: "kms:*"
+            Resource: "*"
+
+  AssessmentIAMAccountPasswordPolicy:
+    Type: AWS::IAM::AccountPasswordPolicy
+    Properties:
+      MinimumPasswordLength: 8
+      RequireUppercaseCharacters: false
+      RequireLowercaseCharacters: false
+      RequireNumbers: false
+      RequireSymbols: false
+      AllowUsersToChangePassword: true
+      MaxPasswordAge: 90
+
+  AssessmentConfigRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action: sts:AssumeRole
+      Path: "/"
+      Policies:
+        - PolicyName: ConfigPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - "s3:PutObject"
+                  - "s3:GetBucketAcl"
+                Resource: !Sub "${AssessmentS3Bucket.Arn}/*"
+
+  AssessmentConfigRecorder:
+    Type: AWS::Config::ConfigurationRecorder
+    Properties:
+      Name: "AssessmentConfigRecorder"
+      RoleARN: !GetAtt AssessmentConfigRole.Arn
+      RecordingGroup:
+        AllSupported: true
+        IncludeGlobalResourceTypes: true
+
+  AssessmentConfigDeliveryChannel:
+    Type: AWS::Config::DeliveryChannel
+    Properties:
+      Name: "AssessmentConfigDeliveryChannel"
+      S3BucketName: !Ref AssessmentS3Bucket
+      ConfigSnapshotDeliveryProperties:
+        DeliveryFrequency: Twelve_Hours
+
+Outputs:
+  AssignmentDisclaimer:
+    Description: "This template is provided for educational assessment only."
+    Value: "Review the template and map each resource's configuration to its respective CIS control."
