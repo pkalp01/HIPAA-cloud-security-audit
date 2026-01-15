@@ -71,7 +71,7 @@ This project demonstrates a thorough security audit of AWS CloudFormation infras
 
 2. **Restrict Public Access**
    - Enable S3 Block Public Access (all settings to `true`)
-   - Set RDS `PubliclyAccessible: false`
+   - Set RDS `PubliclyAccessible: false.`
    - Remove security group rules allowing `0.0.0.0/0` access
    - Move databases to private subnets
 
@@ -80,7 +80,7 @@ This project demonstrates a thorough security audit of AWS CloudFormation infras
    - Implement SSL/TLS for all data in transit
 
 4. **Strengthen IAM Security**
-   - Implement principle of least privilege
+   - Implement the principle of least privilege
    - Remove wildcard (`*`) permissions from IAM policies
    - Increase minimum password length to 14 characters
    - Enable password reuse prevention (remember 24 passwords)
@@ -95,4 +95,6 @@ This project demonstrates a thorough security audit of AWS CloudFormation infras
    - Enforce IMDSv2 only via MetadataOptions
    - Ensure all instances launch with IAM instance profiles
 
-## 📁 Repository Contents
+**Kalpesh Bharat Parmar**
+- GitHub:(https://github.com/pkalp01/)
+- LinkedIn: (https://www.linkedin.com/in/kaypiyt/)
